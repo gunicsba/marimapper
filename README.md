@@ -150,6 +150,21 @@ Each LED is switched on once and looked for in every camera, so a scan with two 
 > - An LED that one camera can't see is simply left out of that camera's view.
 > - Several cameras share USB bandwidth, so plug them into different USB ports (or controllers) if you see dropped frames.
 
+#### Capture first, reconstruct later
+
+While you scan, MariMapper shows a line for the whole scan and a line for every camera, with how many LEDs each camera has detected and where it has gaps (runs of LEDs it missed between two it saw). Short gaps are marked `fillable` because the reconstruction interpolates them, longer ones are `too long` and are listed when the scan finishes.
+
+If you only want to collect data for now, add `--capture_only` to skip the live 3D reconstruction and the 3D window:
+
+`marimapper wled --server 192.168.1.50 --capture_only`
+
+Build the 3D map from the saved scans whenever you like with `marimapper_reconstruct` (use `--dir` if your scans are in another folder):
+
+`marimapper_reconstruct`
+
+> [!NOTE]
+> Options have to come **after** the backend name. Anything written before it (e.g. `marimapper --device 1 wled`) is replaced by the defaults.
+
 Once you have a few views and the reconstructor succeeds, a new window will appear showing the reconstructed 3D positions of your LEDs.
 
 If the window doesn't appear after 4 scans, then something has gone horribly wrong. Delete the scan .csv files in the current working directory and try again.
