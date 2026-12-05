@@ -92,6 +92,7 @@ def main():
         args.capture_only,
         preview=args.preview,
         led_ranges=led_ranges,
+        play_sound=args.sound,
     )
 
     scanner.mainloop()

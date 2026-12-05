@@ -14,6 +14,7 @@ from marimapper.visualize_process import VisualiseProcess
 from marimapper.led import last_view
 from marimapper.file_writer_process import FileWriterProcess
 from functools import partial
+from marimapper import sound
 
 # This is to do with an issue with open3d bug in estimate normals
 # https://github.com/isl-org/Open3D/issues/1428
@@ -67,10 +68,12 @@ class Scanner:
         capture_only: bool = False,
         preview: bool = False,
         led_ranges: list[tuple[int, int]] = None,
+        play_sound: bool = False,
     ):
         logger.debug("initialising scanner")
         set_start_method("spawn")  # VERY important, see top of file
         self.output_dir = output_dir
+        self.play_sound = play_sound
 
         # every camera captures its own view of each scan
         self.view_count = len(as_device_list(device))
@@ -277,6 +280,9 @@ class Scanner:
             self.detector.detect_ids(self.led_ids, self.current_view)
 
             success = self.wait_for_scan()
+
+            if self.play_sound:
+                sound.scan_finished(success)
 
             if success:
                 self.current_view += self.view_count

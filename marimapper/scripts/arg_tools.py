@@ -159,6 +159,13 @@ def add_scanner_args(parser) -> None:
     )
 
     scanner_options.add_argument(
+        "--no_sound",
+        dest="sound",
+        action="store_false",
+        help="Don't play a sound when a scan ends (rising tones when it worked, a low one when it didn't)",
+    )
+
+    scanner_options.add_argument(
         "--no_preview",
         dest="preview",
         action="store_false",
