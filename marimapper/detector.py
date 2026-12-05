@@ -152,17 +152,43 @@ def find_led(
     return results
 
 
-def find_leds(
-    cams: list[Camera], threshold: int = 128, display: bool = True
-) -> list[Optional[Point2D]]:
-    """Looks for an LED in every camera at (almost) the same moment."""
-
+def grab_frames(cams: list[Camera]) -> list[np.ndarray]:
+    """One picture from every camera, taken at (almost) the same moment."""
     # grabbing from all cameras before decoding any of them keeps the cameras close in time
     for cam in cams:
         cam.grab()
+    return [cam.retrieve() for cam in cams]
 
-    images = [cam.retrieve() for cam in cams]
-    results = [find_led_in_image(image, threshold) for image in images]
+
+def subtract_background(image: np.ndarray, background: Optional[np.ndarray]) -> np.ndarray:
+    """
+    Only the light that is new since the background was taken: a window, a lamp or a power LED is in both
+    pictures and cancels out. Light that went away gives negative values, which are clipped to black.
+    """
+    if background is None or background.shape != image.shape:
+        return image
+    return cv2.subtract(image, background)
+
+
+def find_leds(
+    cams: list[Camera],
+    threshold: int = 128,
+    display: bool = True,
+    backgrounds: Optional[list[Optional[np.ndarray]]] = None,
+) -> list[Optional[Point2D]]:
+    """
+    Looks for an LED in every camera at (almost) the same moment. With backgrounds (one picture per camera,
+    taken with the LED off) only light that is new since then is looked at.
+    """
+
+    images = grab_frames(cams)
+    if backgrounds is None:
+        results = [find_led_in_image(image, threshold) for image in images]
+    else:
+        results = [
+            find_led_in_image(subtract_background(image, background), threshold)
+            for image, background in zip(images, backgrounds)
+        ]
 
     if display:
         for index, (image, result) in enumerate(zip(images, results)):
@@ -182,18 +208,26 @@ def enable_and_find_leds(
     timeout_controller: TimeoutController,
     threshold: int,
     display: bool = False,
+    background_subtraction: bool = False,
 ) -> list[Optional[LED2D]]:
     """
     Turns an LED on once and looks for it in all cameras, returning one result per camera
     (None where that camera didn't see it), each in the view given for that camera.
+
+    With background_subtraction every camera takes a picture just before the LED goes on, and only light
+    that is new since then counts, so a window or a lamp in view doesn't block or fool the detection.
     """
 
     darkness_timeout_seconds = 3.0
+    switch_off_retries = 3
     camera_count = len(cams)
+
+    backgrounds = None
+    blocked = [False] * camera_count
 
     # First wait for no leds to be visible, this should always be false
     start = time.time()
-    while True:
+    while not background_subtraction:
         blocked = [p is not None for p in find_leds(cams, threshold, display)]
 
         if not any(blocked):
@@ -210,6 +244,9 @@ def enable_and_find_leds(
                 return [None] * camera_count
             break  # the other cameras can still look for it
 
+    if background_subtraction:
+        backgrounds = grab_frames(cams)
+
     # Set the led to on and start the clock
     response_time_start = time.time()
 
@@ -222,7 +259,7 @@ def enable_and_find_leds(
     while time.time() < response_time_start + timeout_controller.timeout and any(
         points[i] is None and not blocked[i] for i in range(camera_count)
     ):
-        for index, point in enumerate(find_leds(cams, threshold, display)):
+        for index, point in enumerate(find_leds(cams, threshold, display, backgrounds)):
             if points[index] is None and not blocked[index] and point is not None:
                 points[index] = point
                 detection_times[index] = time.time()
@@ -245,18 +282,27 @@ def enable_and_find_leds(
         + switch_off_time
     )
 
-    # Wait for the cameras that saw the led to see it go out again
+    # Wait for the cameras that saw the led to see it go out again. Give up after a few tries rather than
+    # wait forever: a light that stays (a window) would otherwise stop the whole scan
     start = time.time()
+    retries = 0
     while any(
         point is not None
-        for i, point in enumerate(find_leds(cams, threshold, display))
+        for i, point in enumerate(find_leds(cams, threshold, display, backgrounds))
         if i in detected
     ):
         if time.time() - start > darkness_timeout_seconds:
+            if retries >= switch_off_retries:
+                logging.warning(
+                    f"Still seeing light after switching led {led_id} off, carrying on. "
+                    f"Is something else lit in view? Background subtraction ignores lights that stay on"
+                )
+                break
             logging.warning(
                 f"Detector can't stop detecting led {led_id} as an led is already visible, retrying backend..."
             )
             led_backend.set_led(led_id, False)
+            retries += 1
             start = time.time()
 
     return [
@@ -273,6 +319,7 @@ def enable_and_find_led(
     timeout_controller: TimeoutController,
     threshold: int,
     display: bool = False,
+    background_subtraction: bool = False,
 ) -> Optional[LED2D]:
 
     return enable_and_find_leds(
@@ -283,4 +330,5 @@ def enable_and_find_led(
         timeout_controller,
         threshold,
         display,
+        background_subtraction,
     )[0]

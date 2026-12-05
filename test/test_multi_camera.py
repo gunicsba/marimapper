@@ -289,3 +289,38 @@ def test_network_cameras_are_opened_on_their_own_and_keep_their_place(monkeypatc
 
     assert [cam.device.device for cam in cams] == [1, url, 2]
     assert cams[0].device.method == cams[2].device.method == cv2.CAP_DSHOW
+
+
+def test_background_subtraction_sees_past_a_window():
+    # camera 1 always sees a bright patch (a window) at (10, 10), the led itself is at (300, 200)
+    positions = [{0: (100, 100)}, {0: (300, 200)}]
+    _, cams, backend = make_world(positions, always_bright=(1,))
+
+    without = enable_and_find_leds(cams, backend, 0, [0, 1], fast_timeout(), 128, False)
+    assert without[1] is None  # the window blocks camera 1
+
+    found = enable_and_find_leds(
+        cams, backend, 0, [0, 1], fast_timeout(), 128, False, background_subtraction=True
+    )
+    assert found[0] is not None and found[1] is not None
+    # and camera 1 found the led, not the window
+    assert abs(found[1].point.position[0] - 304 / 640) < 0.01
+
+
+def test_a_light_that_stays_on_does_not_stop_the_scan(monkeypatch):
+    # the led never seems to go out in camera 0 (another light right where it is): give up instead of hanging
+    import marimapper.detector as detector
+
+    positions = [{0: (100, 100)}]
+    scene, cams, backend = make_world(positions)
+    backend.set_led = lambda led_id, state: setattr(scene, "lit", 0)  # never switches off
+    start = time.time()
+    clock = [0.0]
+
+    def fast_time():
+        clock[0] += 0.05  # every look at the clock is 50 ms later
+        return start + clock[0]
+
+    monkeypatch.setattr(detector.time, "time", fast_time)
+    result = enable_and_find_led(cams[0], backend, 0, 0, fast_timeout(), 128, False)
+    assert result is not None  # it returned

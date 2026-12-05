@@ -159,6 +159,15 @@ def add_scanner_args(parser) -> None:
     )
 
     scanner_options.add_argument(
+        "--no_background_subtraction",
+        dest="background_subtraction",
+        action="store_false",
+        help="Look for the LED in the whole picture, as before. By default every camera takes a picture just "
+        "before each LED goes on and only light that is new since then counts, so a window or a lamp in view "
+        "doesn't get in the way",
+    )
+
+    scanner_options.add_argument(
         "--no_sound",
         dest="sound",
         action="store_false",

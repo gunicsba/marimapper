@@ -93,6 +93,7 @@ def main():
         preview=args.preview,
         led_ranges=led_ranges,
         play_sound=args.sound,
+        background_subtraction=args.background_subtraction,
     )
 
     scanner.mainloop()

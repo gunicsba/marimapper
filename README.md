@@ -184,6 +184,12 @@ printed before the scan, and the preview lights only those.
 The 3D view shows LED numbers (every 10th in yellow, the LEDs either side of a gap in red) to help pick the ranges
 for a rescan.
 
+#### Windows, lamps and other lights
+
+Before each LED goes on, every camera takes a picture, and only light that is new since then counts as the LED.
+A window, a lamp or a power LED in view is in both pictures and is ignored, even when daylight slowly changes.
+`--no_background_subtraction` goes back to looking at the whole picture.
+
 #### Placing the cameras
 
 Between scans, while MariMapper waits for you to start one, it lights a random handful of LEDs and changes them every second. Every camera window circles the spots it finds (with the same `--threshold` the scan uses) and shows what share of the lit LEDs that camera sees, so you can move the cameras until they see as many as possible before the scan. Only the LEDs being scanned (`--start` to `--end`, or `--range`) are lit. It needs a backend that can set many LEDs at once (WLED can); `--no_preview` turns it off.

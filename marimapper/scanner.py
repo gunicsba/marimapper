@@ -69,6 +69,7 @@ class Scanner:
         preview: bool = False,
         led_ranges: list[tuple[int, int]] = None,
         play_sound: bool = False,
+        background_subtraction: bool = False,
     ):
         logger.debug("initialising scanner")
         set_start_method("spawn")  # VERY important, see top of file
@@ -88,6 +89,7 @@ class Scanner:
             check_movement=check_movement,
             preview=preview,
             led_ids=self.wanted_led_ids(led_start, led_end, led_ranges),
+            background_subtraction=background_subtraction,
         )
 
         self.file_writer = FileWriterProcess(self.output_dir)

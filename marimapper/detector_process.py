@@ -60,6 +60,7 @@ def detect_leds(
     threshold: int,
     display: bool,
     output_queues: list[Queue2D],
+    background_subtraction: bool = False,
 ):
     """Detects every led from led_id_from up to (not including) led_id_to, see detect_led_ids."""
     return detect_led_ids(
@@ -71,6 +72,7 @@ def detect_leds(
         threshold,
         display,
         output_queues,
+        background_subtraction,
     )
 
 
@@ -83,6 +85,7 @@ def detect_led_ids(
     threshold: int,
     display: bool,
     output_queues: list[Queue2D],
+    background_subtraction: bool = False,
 ):
     """
     Detects the given leds in all cameras at once, each led being switched on only once.
@@ -100,6 +103,7 @@ def detect_led_ids(
             timeout_controller,
             threshold,
             display,
+            background_subtraction,
         )
 
         for camera_leds, led in zip(leds_per_camera, results):
@@ -127,6 +131,7 @@ class DetectorProcess(Process):
         check_movement=True,
         preview: bool = False,
         led_ids=None,
+        background_subtraction: bool = False,
     ):
         super().__init__()
         self._request_detections_queue = RequestDetectionsQueue()  # {led_id, view_id}
@@ -144,6 +149,7 @@ class DetectorProcess(Process):
         self._display = display
         self._check_movement = check_movement
         self._preview = preview
+        self._background_subtraction = background_subtraction
         self._led_ids = None if led_ids is None else list(led_ids)  # leds the preview may light
 
     def get_input_3d_info_queue(self):
@@ -219,11 +225,20 @@ class DetectorProcess(Process):
                 for cam in cams:
                     set_cam_dark(cam, self._dark_exposure)
 
-                # Firstly, if there are leds visible, break out
-                if any(
+                # Firstly, if there are leds visible, break out. With background subtraction a light that
+                # stays on (a window) is ignored anyway, so it's only worth a warning
+                visible = [
                     point is not None
                     for point in find_leds(cams, self._threshold, self._display)
-                ):
+                ]
+                if self._background_subtraction and any(visible):
+                    for index, seen in enumerate(visible):
+                        if seen:
+                            logger.warning(
+                                f"Camera {index + 1} sees light with all LEDs off (a window or a lamp?). "
+                                f"It is ignored, as only light that appears with an LED counts"
+                            )
+                elif any(visible):
                     logger.error(
                         "Detector process can detect an LED when no LEDs should be visible"
                     )
@@ -242,6 +257,7 @@ class DetectorProcess(Process):
                     self._threshold,
                     self._display,
                     self._output_queues,
+                    self._background_subtraction,
                 )
 
                 # every camera finishes its own view, either done or deleted
@@ -264,6 +280,7 @@ class DetectorProcess(Process):
                             timeout_controller,
                             self._threshold,
                             self._display,
+                            self._background_subtraction,
                         )
                         if led_current is not None:
                             distance = get_distance(led_current, led_first)
