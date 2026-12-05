@@ -1,5 +1,9 @@
+import gc
+import shutil
+import tempfile
+import time
+from contextlib import contextmanager
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import pycolmap
 
 from marimapper.database_populator import (
@@ -13,6 +17,29 @@ from marimapper.utils import SupressLogging
 from multiprocessing import get_logger
 
 logger = get_logger()
+
+
+@contextmanager
+def temporary_directory():
+    """
+    A folder that is removed afterwards, like tempfile.TemporaryDirectory, but patient about it: on Windows a
+    file that is still open can't be deleted, and the reconstruction's database.db can be held a moment longer
+    by COLMAP or by a virus scanner or the search indexer looking at the new file. Instead of crashing the
+    reconstruction over it, the removal is retried and, if it still fails, the (small) folder is left behind.
+    """
+    path = tempfile.mkdtemp(prefix="marimapper_")
+    try:
+        yield path
+    finally:
+        for attempt in range(10):
+            try:
+                shutil.rmtree(path)
+                break
+            except OSError:
+                gc.collect()  # lets go of anything of ours that still holds the database open
+                time.sleep(0.2 * (attempt + 1))
+        else:
+            logger.debug(f"could not remove the temporary folder {path}, leaving it")
 
 
 def sfm(
@@ -32,7 +59,7 @@ def sfm(
         logger.debug("<= 1 view :(")
         return []
 
-    with TemporaryDirectory() as temp_dir:
+    with temporary_directory() as temp_dir:
         database_path = Path(temp_dir, "database.db")
 
         populate_database(database_path, leds_2d, camera_model, camera_fov)
