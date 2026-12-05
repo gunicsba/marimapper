@@ -2,9 +2,9 @@
 # FATAL WEIRD CRASH IF THIS ISN'T IMPORTED FIRST DON'T ASK
 from marimapper.sfm_process import SFM
 
-from tqdm import tqdm
-from marimapper.camera import as_device_list
 from pathlib import Path
+from marimapper.camera import as_device_list
+from marimapper.scan_progress import RED, CameraStats, ScanDisplay, colour
 from marimapper.detector_process import DetectorProcess
 from marimapper.queues import Queue2D, DetectionControlEnum
 from multiprocessing import get_logger, set_start_method
@@ -26,6 +26,9 @@ from functools import partial
 # This is only an issue on Linux, as on Windows and Mac, the default start method is spawn
 
 logger = get_logger()
+
+# after this many leds, a camera that hasn't seen a single one gets a hint about what to check
+NO_DETECTION_WARNING_AFTER = 20
 
 
 def join_with_warning(process_to_join, process_name, timeout=10):
@@ -61,6 +64,7 @@ class Scanner:
         interpolation_max_error: float,
         check_movement: bool,
         camera_model_name: str,
+        capture_only: bool = False,
         preview: bool = False,
     ):
         logger.debug("initialising scanner")
@@ -69,6 +73,7 @@ class Scanner:
 
         # every camera captures its own view of each scan
         self.view_count = len(as_device_list(device))
+        self.interpolation_max_fill = interpolation_max_fill
 
         self.detector = DetectorProcess(
             device=device,
@@ -88,30 +93,37 @@ class Scanner:
 
         led_count = led_end - led_start
 
-        self.sfm = SFM(
-            interpolation_max_fill,
-            interpolation_max_error,
-            existing_leds,
-            led_count,
-            camera_model_name=camera_model_name,
-            camera_fov=60,
-        )
-
         self.current_view = last_view(existing_leds) + 1
-
-        self.renderer3d = VisualiseProcess()
 
         self.detector_update_queue = Queue2D()
 
-        self.detector.add_output_queue(self.sfm.get_input_queue())
+        # when only capturing there is no live 3D reconstruction and no viewer, just the 2D maps
+        # on disk, the 3D map can be built from them later with marimapper_reconstruct
+        self.sfm = None
+        self.renderer3d = None
+
+        if not capture_only:
+            self.sfm = SFM(
+                interpolation_max_fill,
+                interpolation_max_error,
+                existing_leds,
+                led_count,
+                camera_model_name=camera_model_name,
+                camera_fov=60,
+            )
+            self.renderer3d = VisualiseProcess()
+
+        if self.sfm is not None:
+            self.detector.add_output_queue(self.sfm.get_input_queue())
         self.detector.add_output_queue(self.detector_update_queue)
         self.detector.add_output_queue(self.file_writer.get_2d_input_queue())
 
-        self.sfm.add_output_queue(self.renderer3d.get_input_queue())
-        self.sfm.add_output_queue(self.file_writer.get_3d_input_queue())
-        self.sfm.add_output_info_queue(self.detector.get_input_3d_info_queue())
-        self.sfm.start()
-        self.renderer3d.start()
+        if self.sfm is not None:
+            self.sfm.add_output_queue(self.renderer3d.get_input_queue())
+            self.sfm.add_output_queue(self.file_writer.get_3d_input_queue())
+            self.sfm.add_output_info_queue(self.detector.get_input_3d_info_queue())
+            self.sfm.start()
+            self.renderer3d.start()
         self.detector.start()
         self.file_writer.start()
 
@@ -126,10 +138,10 @@ class Scanner:
         if not self.detector.is_alive():
             raise Exception("LED Detector has stopped unexpectedly")
 
-        if not self.sfm.is_alive():
+        if self.sfm is not None and not self.sfm.is_alive():
             raise Exception("SFM has stopped unexpectedly")
 
-        if not self.renderer3d.is_alive():
+        if self.renderer3d is not None and not self.renderer3d.is_alive():
             raise Exception("Visualiser has stopped unexpectedly")
 
         if not self.file_writer.is_alive():
@@ -139,16 +151,22 @@ class Scanner:
         logger.debug("scanner closing")
 
         self.detector.stop()
-        self.sfm.stop()
-        self.renderer3d.stop()
         self.file_writer.stop()
+        if self.sfm is not None:
+            self.sfm.stop()
+            self.renderer3d.stop()
 
         join_with_warning(self.detector, "detector")
-        join_with_warning(self.sfm, "SFM")
+        if self.sfm is not None:
+            join_with_warning(self.sfm, "SFM")
         join_with_warning(self.file_writer, "File Writer")
-        join_with_warning(self.renderer3d, "Visualiser")
+        if self.renderer3d is not None:
+            join_with_warning(self.renderer3d, "Visualiser")
 
         logger.debug("scanner closed")
+
+    def camera_label(self, camera: int) -> str:
+        return "The camera" if self.view_count == 1 else f"Camera {camera + 1}"
 
     def wait_for_scan(self):
 
@@ -156,38 +174,77 @@ class Scanner:
         views_unfinished = self.view_count
         any_view_complete = False
 
-        with tqdm(
-            total=(self.led_id_range.stop - self.led_id_range.start) * self.view_count,
-            unit="LEDs" if self.view_count == 1 else "LED views",
-            desc="Capturing sequence",
-            smoothing=0,
-        ) as progress_bar:
+        led_count = self.led_id_range.stop - self.led_id_range.start
+        stats = [CameraStats() for _ in range(self.view_count)]
+        events = 0
+        warned = set()
 
-            while True:
+        # a line for the whole scan, then one for every camera showing how many leds that camera has
+        # detected so far and where it has gaps
+        display = ScanDisplay(led_count, self.view_count)
+        display.draw(0, stats, self.interpolation_max_fill)
 
-                control, data = self.detector_update_queue.get()
+        while True:
 
-                if control == DetectionControlEnum.FAIL:
-                    logger.error("Scan failed")
-                    return False
+            control, data = self.detector_update_queue.get()
 
-                if control in [DetectionControlEnum.DETECT, DetectionControlEnum.SKIP]:
-                    progress_bar.update(1)
-                    progress_bar.refresh()
+            if control == DetectionControlEnum.FAIL:
+                logger.error("Scan failed")
+                return False
 
-                if control == DetectionControlEnum.DONE:
-                    done_view = data
-                    logger.info(f"Scan complete {done_view}")
-                    any_view_complete = True
-                    views_unfinished -= 1
+            if control in [DetectionControlEnum.DETECT, DetectionControlEnum.SKIP]:
+                # for every led the detector reports one result per camera, in camera order
+                camera = events % self.view_count
+                events += 1
 
-                if control == DetectionControlEnum.DELETE:
-                    view_id = data
-                    logger.info(f"Deleting scan {view_id}")
-                    views_unfinished -= 1
+                found = control == DetectionControlEnum.DETECT
+                stats[camera].add(data.led_id if found else data, found)
 
-                if views_unfinished == 0:
-                    return any_view_complete
+                leds_tried = events // self.view_count  # leds every camera has reported
+                display.draw(leds_tried, stats, self.interpolation_max_fill)
+
+                for camera, camera_stats in enumerate(stats):
+                    if (
+                        camera_stats.detected == 0
+                        and leds_tried >= NO_DETECTION_WARNING_AFTER
+                        and camera not in warned
+                    ):
+                        warned.add(camera)
+                        display.write(
+                            f"{self.camera_label(camera)} hasn't detected any of the first "
+                            f"{NO_DETECTION_WARNING_AFTER} LEDs yet. If it should see them, check that it "
+                            f"can and that the room is dark (marimapper_check_camera shows what it sees), "
+                            f"then try a higher --exposure (e.g. -8) or a lower --threshold"
+                        )
+
+            if control == DetectionControlEnum.DONE:
+                done_view = data
+                logger.info(f"Scan complete {done_view}")
+                any_view_complete = True
+                views_unfinished -= 1
+
+            if control == DetectionControlEnum.DELETE:
+                view_id = data
+                logger.info(f"Deleting scan {view_id}")
+                views_unfinished -= 1
+
+            if views_unfinished == 0:
+                display.finish(
+                    events // self.view_count, stats, self.interpolation_max_fill
+                )
+
+                # point out the gaps the reconstruction won't be able to fill in by itself
+                for camera, camera_stats in enumerate(stats):
+                    for line in camera_stats.report(self.interpolation_max_fill):
+                        print(
+                            colour(
+                                f"{self.camera_label(camera)}: {line}",
+                                RED,
+                                display.interactive,
+                            )
+                        )
+
+                return any_view_complete
 
     def mainloop(self):
 
