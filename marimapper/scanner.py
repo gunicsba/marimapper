@@ -66,6 +66,7 @@ class Scanner:
         camera_model_name: str,
         capture_only: bool = False,
         preview: bool = False,
+        led_ranges: list[tuple[int, int]] = None,
     ):
         logger.debug("initialising scanner")
         set_start_method("spawn")  # VERY important, see top of file
@@ -83,15 +84,14 @@ class Scanner:
             display=True,
             check_movement=check_movement,
             preview=preview,
-            led_from=led_start,
-            led_to=led_end + 1,  # the scan includes led_end
+            led_ids=self.wanted_led_ids(led_start, led_end, led_ranges),
         )
 
         self.file_writer = FileWriterProcess(self.output_dir)
 
         existing_leds = get_all_2d_led_maps(self.output_dir)
 
-        led_count = led_end - led_start
+        led_count = len(self.wanted_led_ids(led_start, led_end, led_ranges))
 
         self.current_view = last_view(existing_leds) + 1
 
@@ -127,12 +127,24 @@ class Scanner:
         self.detector.start()
         self.file_writer.start()
 
-        # we add plus one here as I assume people want to include the last led they define
-        self.led_id_range = range(
-            led_start, min(led_end + 1, self.detector.get_led_count())
-        )
+        backend_led_count = self.detector.get_led_count()
+        self.led_ids = [
+            led_id
+            for led_id in self.wanted_led_ids(led_start, led_end, led_ranges)
+            if led_id < backend_led_count
+        ]
 
         logger.debug("scanner initialised")
+
+    @staticmethod
+    def wanted_led_ids(led_start: int, led_end: int, led_ranges=None) -> list[int]:
+        """
+        The leds to scan, in order: every led in led_ranges (each range includes both ends) when
+        given, otherwise led_start up to and including led_end (people want the last led they name).
+        """
+        if led_ranges:
+            return sorted({i for start, end in led_ranges for i in range(start, end + 1)})
+        return list(range(led_start, led_end + 1))
 
     def check_for_crash(self):
         if not self.detector.is_alive():
@@ -174,7 +186,7 @@ class Scanner:
         views_unfinished = self.view_count
         any_view_complete = False
 
-        led_count = self.led_id_range.stop - self.led_id_range.start
+        led_count = len(self.led_ids)
         stats = [CameraStats() for _ in range(self.view_count)]
         events = 0
         warned = set()
@@ -258,13 +270,11 @@ class Scanner:
 
             self.check_for_crash()
 
-            if len(self.led_id_range) == 0:
+            if len(self.led_ids) == 0:
                 print("LED range is zero, are you using a dummy backend?")
                 continue
 
-            self.detector.detect(
-                self.led_id_range.start, self.led_id_range.stop, self.current_view
-            )
+            self.detector.detect_ids(self.led_ids, self.current_view)
 
             success = self.wait_for_scan()
 

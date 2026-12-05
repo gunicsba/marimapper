@@ -168,9 +168,20 @@ Build the 3D map from the saved scans whenever you like with `marimapper_reconst
 
 `marimapper_reconstruct`
 
+#### Scanning only some of the LEDs
+
+`--start` and `--end` scan one range. To scan several, e.g. the parts of a long string that a camera position can
+see, use `--range` (each range includes both ends):
+
+`marimapper wled --server 192.168.1.50 --range 300-500,1600-1900`
+
+All the ranges form one scan, so each camera still gives one view and the reconstruction can tie them together.
+The 3D view shows LED numbers (every 10th in yellow, the LEDs either side of a gap in red) to help pick the ranges
+for a rescan.
+
 #### Placing the cameras
 
-Between scans, while MariMapper waits for you to start one, it lights a random handful of LEDs and changes them every second. Every camera window circles the spots it finds (with the same `--threshold` the scan uses) and shows what share of the lit LEDs that camera sees, so you can move the cameras until they see as many as possible before the scan. Only LEDs between `--start` and `--end` are lit. It needs a backend that can set many LEDs at once (WLED can); `--no_preview` turns it off.
+Between scans, while MariMapper waits for you to start one, it lights a random handful of LEDs and changes them every second. Every camera window circles the spots it finds (with the same `--threshold` the scan uses) and shows what share of the lit LEDs that camera sees, so you can move the cameras until they see as many as possible before the scan. Only the LEDs being scanned (`--start` to `--end`, or `--range`) are lit. It needs a backend that can set many LEDs at once (WLED can); `--no_preview` turns it off.
 
 > [!NOTE]
 > Options can be given before or after the backend name: `marimapper wled --device 1,2` and `marimapper --device 1,2 wled` do the same.

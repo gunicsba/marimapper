@@ -35,7 +35,7 @@ def count_spots(image: np.ndarray, threshold: int) -> tuple[int, np.ndarray]:
 
 class Preview:
 
-    def __init__(self, led_backend, cams, threshold, dark_exposure, led_from, led_to):
+    def __init__(self, led_backend, cams, threshold, dark_exposure, led_ids=None):
         self._backend = led_backend
         self._cams = cams
         self._threshold = threshold
@@ -43,7 +43,9 @@ class Preview:
 
         led_count = led_backend.get_led_count()
         self._led_count = led_count
-        self._ids = range(max(0, led_from), min(led_to, led_count))
+        if led_ids is None:
+            led_ids = range(led_count)
+        self._ids = sorted({i for i in led_ids if 0 <= i < led_count})
         self._batch = max(1, len(self._ids) // LIT_SHARE)
 
         self._active = False

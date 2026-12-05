@@ -71,6 +71,7 @@ def main():
         args.camera_model,
         args.capture_only,
         preview=args.preview,
+        led_ranges=args.range,
     )
 
     scanner.mainloop()

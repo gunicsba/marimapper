@@ -39,7 +39,7 @@ def test_preview_lights_a_random_batch_within_the_range(monkeypatch):
     cam.read.return_value = image_with_spots(2)
     backend = BackendPatch(1000)
 
-    p = Preview(backend, [cam], 128, -10, 200, 700)
+    p = Preview(backend, [cam], 128, -10, range(200, 700))
     assert p.available
 
     p.step()
@@ -59,4 +59,4 @@ def test_preview_needs_set_leds():
         def set_led(self, led_id, on):
             pass
 
-    assert not Preview(OnlySetLed(), [mock.MagicMock()], 128, -10, 0, 10).available
+    assert not Preview(OnlySetLed(), [mock.MagicMock()], 128, -10, range(10)).available

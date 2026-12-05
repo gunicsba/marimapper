@@ -77,6 +77,30 @@ def add_reconstruction_args(parser) -> None:
     )
 
 
+def parse_led_ranges(text: str) -> list[tuple[int, int]]:
+    """ "300-500,1600-1900,42" as [(300, 500), (1600, 1900), (42, 42)]"""
+    ranges = []
+    for part in text.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        start, _, end = part.partition("-")
+        try:
+            start, end = int(start), int(end) if end else int(start)
+        except ValueError:
+            raise argparse.ArgumentTypeError(
+                f"'{part}' is not an LED range like 300-500 or a single LED like 42"
+            )
+        if start < 0 or end < start:
+            raise argparse.ArgumentTypeError(
+                f"'{part}': a range goes from the lower LED to the higher one"
+            )
+        ranges.append((start, end))
+    if not ranges:
+        raise argparse.ArgumentTypeError("no LED range given")
+    return ranges
+
+
 def add_scanner_args(parser) -> None:
 
     scanner_options = parser.add_argument_group("scanner options")
@@ -97,6 +121,15 @@ def add_scanner_args(parser) -> None:
         type=int,
         help="Index of the last led you want to scan up to the backend's limit",
         default=10000,
+    )
+
+    scanner_options.add_argument(
+        "--range",
+        type=parse_led_ranges,
+        default=None,
+        help="Several LED ranges to scan instead of --start and --end, each including both ends, "
+        "e.g. 300-500,1600-1900 (a single LED like 42 works too). All of them form one scan, so each "
+        "camera still gives one view",
     )
 
     scanner_options.add_argument(

@@ -31,7 +31,7 @@ def make_scanner(view_count, current_view, led_count, events, max_fill=5):
     )  # no processes or cameras needed to follow a scan
     scanner.view_count = view_count
     scanner.current_view = current_view
-    scanner.led_id_range = range(0, led_count)
+    scanner.led_ids = list(range(0, led_count))
     scanner.interpolation_max_fill = max_fill
     scanner.detector_update_queue = FakeUpdateQueue(events)
     return scanner
@@ -261,3 +261,22 @@ def test_a_terminal_that_cant_show_block_characters_gets_plain_ones():
     line = display.lines(5, [CameraStats()], max_fill=5)[0]
 
     assert "█" not in line and "#" in line
+
+
+def test_jump_between_ranges_is_not_a_gap():
+    stats = CameraStats()
+    for led_id in [498, 499, 500, 1600, 1601]:
+        stats.add(led_id, True)
+    assert stats.gaps == []
+
+    # but a real gap inside a range still counts
+    stats.add(1602, False)
+    stats.add(1603, True)
+    assert stats.gaps == [(1602, 1602)]
+
+
+def test_a_gap_open_at_the_end_of_a_range_is_not_closed_by_the_next_range():
+    stats = CameraStats()
+    for led_id, found in [(499, True), (500, False), (1600, True)]:
+        stats.add(led_id, found)
+    assert stats.gaps == []

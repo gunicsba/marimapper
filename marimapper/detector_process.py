@@ -61,14 +61,37 @@ def detect_leds(
     display: bool,
     output_queues: list[Queue2D],
 ):
+    """Detects every led from led_id_from up to (not including) led_id_to, see detect_led_ids."""
+    return detect_led_ids(
+        range(led_id_from, led_id_to),
+        cams,
+        led_backend,
+        view_ids,
+        timeout_controller,
+        threshold,
+        display,
+        output_queues,
+    )
+
+
+def detect_led_ids(
+    led_ids,
+    cams: list[Camera],
+    led_backend,
+    view_ids: list[int],
+    timeout_controller: TimeoutController,
+    threshold: int,
+    display: bool,
+    output_queues: list[Queue2D],
+):
     """
-    Detects every led from led_id_from up to led_id_to in all cameras at once, each led
-    being switched on only once. Returns the leds each camera found (one list per camera).
+    Detects the given leds in all cameras at once, each led being switched on only once.
+    Returns the leds each camera found (one list per camera).
     Every camera is its own view, so every led gives one DETECT or SKIP per camera.
     """
     leds_per_camera: list[list] = [[] for _ in cams]
 
-    for led_id in range(led_id_from, led_id_to):
+    for led_id in led_ids:
         results = enable_and_find_leds(
             cams,
             led_backend,
@@ -103,8 +126,7 @@ class DetectorProcess(Process):
         display: bool = True,
         check_movement=True,
         preview: bool = False,
-        led_from: int = 0,
-        led_to: int = 10000,
+        led_ids=None,
     ):
         super().__init__()
         self._request_detections_queue = RequestDetectionsQueue()  # {led_id, view_id}
@@ -122,8 +144,7 @@ class DetectorProcess(Process):
         self._display = display
         self._check_movement = check_movement
         self._preview = preview
-        self._led_from = led_from
-        self._led_to = led_to
+        self._led_ids = None if led_ids is None else list(led_ids)  # leds the preview may light
 
     def get_input_3d_info_queue(self):
         return self._input_3d_info_queue
@@ -135,7 +156,10 @@ class DetectorProcess(Process):
         self._output_queues.append(queue)
 
     def detect(self, led_id_from: int, led_id_to: int, view_id: int):
-        self._request_detections_queue.request(led_id_from, led_id_to, view_id)
+        self.detect_ids(range(led_id_from, led_id_to), view_id)
+
+    def detect_ids(self, led_ids, view_id: int):
+        self._request_detections_queue.request(led_ids, view_id)
 
     def get_led_count(self):
         return self._led_count.get()
@@ -170,8 +194,7 @@ class DetectorProcess(Process):
                 cams,
                 self._threshold,
                 self._dark_exposure,
-                self._led_from,
-                self._led_to,
+                self._led_ids,
             )
             if not preview.available:
                 preview = None
@@ -180,9 +203,7 @@ class DetectorProcess(Process):
 
             if not self._request_detections_queue.empty():
 
-                led_id_from, led_id_to, view_id = (
-                    self._request_detections_queue.get_id_from_id_to_view()
-                )
+                led_ids, view_id = self._request_detections_queue.get_ids_view()
 
                 # each camera is its own view, numbered one after the other from view_id
                 view_ids = [view_id + index for index in range(camera_count)]
@@ -212,9 +233,8 @@ class DetectorProcess(Process):
                         set_cam_default(cam)
                     continue
 
-                leds_per_camera = detect_leds(
-                    led_id_from,
-                    led_id_to,
+                leds_per_camera = detect_led_ids(
+                    led_ids,
                     cams,
                     led_backend,
                     view_ids,

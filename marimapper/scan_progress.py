@@ -27,16 +27,22 @@ class CameraStats:
     What one camera has seen so far during a scan. The leds are scanned in order, so a gap is a
     run of missed leds that ends when the camera detects an led again. Leds before the first
     detection or after the last one aren't gaps, they're just outside what the camera can see.
+    When several ranges are scanned, the jump from one range to the next isn't a gap either.
     """
 
     def __init__(self):
         self.tried = 0
         self.detected = 0
         self.last_detected = None
+        self.last_tried = None
         self.gaps: list[tuple[int, int]] = []  # (first missed led, last missed led)
 
     def add(self, led_id: int, found: bool) -> None:
         self.tried += 1
+
+        if self.last_tried is not None and led_id != self.last_tried + 1:
+            self.last_detected = None  # a new range starts, nothing before it can close a gap
+        self.last_tried = led_id
 
         if not found:
             return

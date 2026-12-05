@@ -18,7 +18,7 @@ def make_scanner(view_count, events):
     vars(scanner).update(
         view_count=view_count,
         current_view=0,
-        led_id_range=range(0, 5),
+        led_ids=list(range(0, 5)),
         interpolation_max_fill=5,
         detector_update_queue=FakeUpdateQueue(events),
     )
