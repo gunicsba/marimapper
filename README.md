@@ -176,6 +176,11 @@ see, use `--range` (each range includes both ends):
 `marimapper wled --server 192.168.1.50 --range 300-500,1600-1900`
 
 All the ranges form one scan, so each camera still gives one view and the reconstruction can tie them together.
+
+Once there is a 3D map, an area can be rescanned by where it is instead of by LED numbers: `--near 42` scans every
+LED within `--radius` (default 10, about LED spacings) of LED 42 in the `led_map_3d.csv` in `--dir`, plus the
+unmapped LEDs next to them. Several centres (`--near 42,1700`) and `--range` can be combined; the LEDs picked are
+printed before the scan, and the preview lights only those.
 The 3D view shows LED numbers (every 10th in yellow, the LEDs either side of a gap in red) to help pick the ranges
 for a rescan.
 

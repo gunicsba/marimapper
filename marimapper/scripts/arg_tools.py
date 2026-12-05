@@ -101,6 +101,17 @@ def parse_led_ranges(text: str) -> list[tuple[int, int]]:
     return ranges
 
 
+def parse_led_list(text: str) -> list[int]:
+    """ "42,1700" as [42, 1700]"""
+    try:
+        leds = [int(part) for part in text.split(",") if part.strip()]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"'{text}' is not a list of LED numbers like 42,1700")
+    if not leds or min(leds) < 0:
+        raise argparse.ArgumentTypeError(f"'{text}' is not a list of LED numbers like 42,1700")
+    return leds
+
+
 def add_scanner_args(parser) -> None:
 
     scanner_options = parser.add_argument_group("scanner options")
@@ -130,6 +141,21 @@ def add_scanner_args(parser) -> None:
         help="Several LED ranges to scan instead of --start and --end, each including both ends, "
         "e.g. 300-500,1600-1900 (a single LED like 42 works too). All of them form one scan, so each "
         "camera still gives one view",
+    )
+
+    scanner_options.add_argument(
+        "--near",
+        type=parse_led_list,
+        default=None,
+        help="Scan the LEDs around these LEDs, e.g. 42 or 42,1700, found in the led_map_3d.csv in --dir "
+        "(LEDs within --radius of them, and the unmapped LEDs next to those). Can be combined with --range",
+    )
+
+    scanner_options.add_argument(
+        "--radius",
+        type=float,
+        default=10.0,
+        help="How far around the --near LEDs to scan, in the units of the 3D map (about one LED spacing)",
     )
 
     scanner_options.add_argument(

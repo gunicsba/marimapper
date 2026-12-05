@@ -16,6 +16,12 @@ from marimapper.scripts.arg_tools import (
 )
 from marimapper.backends.backend_utils import backend_factories
 from marimapper.scanner import Scanner
+from marimapper.led_selection import (
+    load_3d_positions,
+    leds_near,
+    to_ranges,
+    describe_ranges,
+)
 import os
 
 
@@ -55,6 +61,20 @@ def main():
     if args.start > args.end:
         raise Exception(f"Start point {args.start} is greater the end point {args.end}")
 
+    led_ranges = args.range
+    if args.near:
+        map_path = os.path.join(args.dir, "led_map_3d.csv")
+        if not os.path.isfile(map_path):
+            raise Exception(
+                f"--near needs a 3D map to find the LEDs around {args.near}, and there is none at {map_path}"
+            )
+        near = leds_near(load_3d_positions(map_path), args.near, args.radius)
+        led_ranges = to_ranges(near + [i for a, b in (args.range or []) for i in range(a, b + 1)])
+
+    if led_ranges:
+        count = sum(b - a + 1 for a, b in led_ranges)
+        print(f"Scanning {count} LEDs: {describe_ranges(led_ranges)}")
+
     backend_factory = backend_factories[args.backend](args)
 
     scanner = Scanner(
@@ -71,7 +91,7 @@ def main():
         args.camera_model,
         args.capture_only,
         preview=args.preview,
-        led_ranges=args.range,
+        led_ranges=led_ranges,
     )
 
     scanner.mainloop()
