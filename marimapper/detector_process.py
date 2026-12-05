@@ -19,6 +19,7 @@ from marimapper.queues import (
     DetectionControlEnum,
     Queue3DInfo,
 )
+from marimapper.preview import Preview
 from functools import partial
 
 logger = get_logger()
@@ -101,6 +102,9 @@ class DetectorProcess(Process):
         backend_factory: partial,
         display: bool = True,
         check_movement=True,
+        preview: bool = False,
+        led_from: int = 0,
+        led_to: int = 10000,
     ):
         super().__init__()
         self._request_detections_queue = RequestDetectionsQueue()  # {led_id, view_id}
@@ -117,6 +121,9 @@ class DetectorProcess(Process):
         self._led_backend_factory = backend_factory
         self._display = display
         self._check_movement = check_movement
+        self._preview = preview
+        self._led_from = led_from
+        self._led_to = led_to
 
     def get_input_3d_info_queue(self):
         return self._input_3d_info_queue
@@ -156,6 +163,19 @@ class DetectorProcess(Process):
             set_cam_dark(cam, self._dark_exposure)
             set_cam_default(cam)
 
+        preview = None
+        if self._preview and self._display:
+            preview = Preview(
+                led_backend,
+                cams,
+                self._threshold,
+                self._dark_exposure,
+                self._led_from,
+                self._led_to,
+            )
+            if not preview.available:
+                preview = None
+
         while not self._exit_event.is_set():
 
             if not self._request_detections_queue.empty():
@@ -166,6 +186,9 @@ class DetectorProcess(Process):
 
                 # each camera is its own view, numbered one after the other from view_id
                 view_ids = [view_id + index for index in range(camera_count)]
+
+                if preview is not None:
+                    preview.stop()
 
                 success = backend_black(led_backend)
                 if not success:
@@ -252,16 +275,22 @@ class DetectorProcess(Process):
 
             if self._request_detections_queue.empty():
                 if self._display:
-                    for index, cam in enumerate(cams):
-                        show_image(
-                            cam.read(), detector_window_name(index, camera_count)
-                        )
+                    if preview is not None:
+                        preview.step()
+                    else:
+                        for index, cam in enumerate(cams):
+                            show_image(
+                                cam.read(), detector_window_name(index, camera_count)
+                            )
                     time.sleep(1 / 60)
 
                 if not self._input_3d_info_queue.empty():
                     led_info: dict[int, LEDInfo] = self._input_3d_info_queue.get()
 
-                    success = render_led_info(led_info, led_backend)
+                    # the preview owns the LEDs while it runs
+                    success = preview is not None or render_led_info(
+                        led_info, led_backend
+                    )
                     if not success:
                         logger.debug(
                             "failed to update colourful backend buffer due to a missing attribute"

@@ -94,7 +94,19 @@ def detector_window_name(camera_index: int = 0, camera_count: int = 1) -> str:
     return f"MariMapper - Detector {camera_index + 1}"
 
 
+# windows opened so far; a new one is placed next to the previous ones, as OpenCV would
+# otherwise open every camera's window at the same spot, stacked on top of each other
+_placed_windows: list[str] = []
+
+
 def show_image(image: np.ndarray, window_name: str = "MariMapper - Detector") -> None:
+    if window_name not in _placed_windows:
+        cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+        width = min(image.shape[1], 640)
+        height = image.shape[0] * width // image.shape[1]
+        cv2.resizeWindow(window_name, width, height)
+        cv2.moveWindow(window_name, 20 + len(_placed_windows) * (width + 20), 40)
+        _placed_windows.append(window_name)
     cv2.imshow(window_name, image)
     key = cv2.waitKey(1)
 

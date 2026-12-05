@@ -30,10 +30,20 @@ def main():
         usage=argparse.SUPPRESS,
     )
 
-    for backend_parser in add_all_backend_parsers(parser) + [parser]:
+    backend_parsers = add_all_backend_parsers(parser)
+    for backend_parser in backend_parsers + [parser]:
         add_common_args(backend_parser)
         add_camera_args(backend_parser)
         add_scanner_args(backend_parser)
+
+    # The shared options exist both before and after the backend name. A backend parser writes its
+    # defaults over whatever was given before the backend name, so "marimapper --device 1,2 wled"
+    # would quietly fall back to camera 0. Only set them there when they are actually given.
+    shared = {action.dest for action in parser._actions}
+    for backend_parser in backend_parsers:
+        for action in backend_parser._actions:
+            if action.dest in shared and action.dest != "help":
+                action.default = argparse.SUPPRESS
 
     args = parser.parse_args()
 
@@ -59,6 +69,7 @@ def main():
         args.interpolation_max_error if args.interpolation_max_error != -1 else 10000,
         args.disable_movement_check,
         args.camera_model,
+        preview=args.preview,
     )
 
     scanner.mainloop()

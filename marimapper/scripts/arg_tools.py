@@ -88,6 +88,14 @@ def add_scanner_args(parser) -> None:
     )
 
     scanner_options.add_argument(
+        "--no_preview",
+        dest="preview",
+        action="store_false",
+        help="Don't light random LEDs between scans. The preview shows how many of them each camera "
+        "sees, to help place the cameras before a scan",
+    )
+
+    scanner_options.add_argument(
         "--disable_movement_check",
         action="store_false",
         help="Disables checking of movement when a scan completes",

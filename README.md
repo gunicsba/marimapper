@@ -109,6 +109,12 @@ If your LED backend isn't supported, you need to write your own,
 > 
 > Some not even in this doc...
 
+> [!TIP]
+> Several WLED devices can be scanned as one string: give `--server` a comma separated list, e.g.
+> `marimapper wled --server 192.168.1.50,192.168.1.51,192.168.1.52`. The LED numbers carry on from one
+> device to the next in the order they are listed, so the whole object comes out as one 3D map. Keep the
+> same order for every scan of it.
+
 ## Step 3: Setup your scene
 
 - 🪨 Make sure that your camera is stable and won't move, try mounting it on a tripod if you can
@@ -138,7 +144,7 @@ Rotate your leds or move your webcam to a new position
 
 Instead of moving one camera, you can set up several and capture every LED from all of them in a single scan. Give `--device` a comma separated list:
 
-`marimapper --device 1,2 fadecandy`
+`marimapper fadecandy --device 1,2`
 
 Each LED is switched on once and looked for in every camera, so a scan with two cameras gives you two views for the price of one. Each camera counts as its own view, numbered in the order you list them, and they all feed the same reconstruction. Network streams can be mixed in too, e.g. `--device 1,http://192.168.1.20:8080/video`.
 

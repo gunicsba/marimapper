@@ -61,6 +61,7 @@ class Scanner:
         interpolation_max_error: float,
         check_movement: bool,
         camera_model_name: str,
+        preview: bool = False,
     ):
         logger.debug("initialising scanner")
         set_start_method("spawn")  # VERY important, see top of file
@@ -76,6 +77,9 @@ class Scanner:
             backend_factory=backend_factory,
             display=True,
             check_movement=check_movement,
+            preview=preview,
+            led_from=led_start,
+            led_to=led_end + 1,  # the scan includes led_end
         )
 
         self.file_writer = FileWriterProcess(self.output_dir)
