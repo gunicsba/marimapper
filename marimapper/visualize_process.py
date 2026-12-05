@@ -7,6 +7,69 @@ import time
 
 logger = get_logger()
 
+LABEL_EVERY = 10  # every this many LEDs gets its number drawn next to it
+LABEL_GAP = 5  # LEDs next to a longer gap than this get a (red) number too, to plan a rescan
+LABEL_HEIGHT = 0.6  # in LED spacings, the unit of the map
+LABEL_SPACING = 2.0  # a label closer than this (in label heights) to one already drawn is left out
+LABEL_COLOR = [1.0, 0.85, 0.2]
+LABEL_GAP_COLOR = [1.0, 0.3, 0.3]
+
+_label_cache: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+
+
+def label_shape(text: str) -> tuple[np.ndarray, np.ndarray]:
+    """The outline of a number as line segments, LABEL_HEIGHT tall, starting at the origin."""
+    if text not in _label_cache:
+        mesh = open3d.t.geometry.TriangleMesh.create_text(text, depth=0.0).to_legacy()
+        triangles = np.asarray(mesh.triangles)
+        # only the outline: edges used by one triangle (the inner ones are shared by two)
+        edges = np.sort(
+            np.vstack([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]]),
+            axis=1,
+        )
+        unique, counts = np.unique(edges, axis=0, return_counts=True)
+        points = np.asarray(mesh.vertices)
+        points = (points - points.min(axis=0)) * (LABEL_HEIGHT / 10.0)  # the font is ~10 units tall
+        _label_cache[text] = (points, unique[counts == 1])
+    return _label_cache[text]
+
+
+def labels_to_points_lines_colors(leds: list[LED3D]):
+    """Numbers next to every LABEL_EVERY-th LED and next to the LEDs either side of a long gap."""
+    ids = sorted(led.led_id for led in leds)
+    gap_edges = set()
+    for before, after in zip(ids, ids[1:]):
+        if after - before - 1 > LABEL_GAP:
+            gap_edges.update((before, after))
+
+    # gap edges first, as they matter most when several labels compete for the same spot
+    wanted = [led for led in leds if led.led_id in gap_edges]
+    wanted += [
+        led for led in leds if led.led_id % LABEL_EVERY == 0 and led.led_id not in gap_edges
+    ]
+
+    all_points, all_lines, all_colors = [], [], []
+    placed: list[np.ndarray] = []
+    offset = np.array([0.3, 0.3, 0.0])  # beside the LED, not on top of it
+    for led in wanted:
+        on_gap = led.led_id in gap_edges
+        position = np.asarray(led.point.position)
+        if any(
+            np.linalg.norm(position - other) < LABEL_SPACING * LABEL_HEIGHT
+            for other in placed
+        ):
+            continue
+        placed.append(position)
+        points, lines = label_shape(str(led.led_id))
+        start = sum(len(p) for p in all_points)
+        all_points.append(points + position + offset)
+        all_lines.append(lines + start)
+        all_colors.extend([LABEL_GAP_COLOR if on_gap else LABEL_COLOR] * len(lines))
+
+    if not all_points:
+        return np.zeros((0, 3)), np.zeros((0, 2), dtype=int), np.zeros((0, 3))
+    return np.vstack(all_points), np.vstack(all_lines), np.array(all_colors)
+
 # Temporary fix to stop the zero points issue when visualising
 open3d.utility.set_verbosity_level(open3d.utility.VerbosityLevel.Error)
 
@@ -32,6 +95,7 @@ class VisualiseProcess(Process):
         self.point_cloud = None
         self.line_set = None
         self.strip_set = None
+        self.label_set = None
         self.daemon = True
         logger.debug("Renderer3D initialised")
 
@@ -109,6 +173,13 @@ class VisualiseProcess(Process):
             self.line_set = open3d.geometry.LineSet()
         if self.strip_set is None:
             self.strip_set = open3d.geometry.LineSet()
+        if self.label_set is None:
+            self.label_set = open3d.geometry.LineSet()
+
+        label_points, label_lines, label_colors = labels_to_points_lines_colors(leds)
+        self.label_set.points = open3d.utility.Vector3dVector(label_points)
+        self.label_set.lines = open3d.utility.Vector2iVector(label_lines)
+        self.label_set.colors = open3d.utility.Vector3dVector(label_colors)
 
         self.line_set.points = open3d.utility.Vector3dVector(p)
         self.line_set.lines = open3d.utility.Vector2iVector(l)
@@ -147,10 +218,12 @@ class VisualiseProcess(Process):
             self._vis.add_geometry(self.point_cloud, reset_bounding_box=True)
             self._vis.add_geometry(self.line_set, reset_bounding_box=False)
             self._vis.add_geometry(self.strip_set, reset_bounding_box=False)
+            self._vis.add_geometry(self.label_set, reset_bounding_box=False)
         else:
             self._vis.update_geometry(self.point_cloud)
             self._vis.update_geometry(self.line_set)
             self._vis.update_geometry(self.strip_set)
+            self._vis.update_geometry(self.label_set)
 
         logger.debug("Renderer3D process reloaded geometry")
 
