@@ -13,6 +13,7 @@ from marimapper.database_populator import (
 )
 from marimapper.led import LED3D, LED2D, get_view_ids
 from marimapper.model import binary_to_led_map_3d
+from marimapper.pycolmap_tools.read_write_model import read_images_binary
 from marimapper.utils import SupressLogging
 from multiprocessing import get_logger
 
@@ -46,7 +47,12 @@ def sfm(
     leds_2d: list[LED2D],
     camera_model: camera_model_type = camera_model_radial,
     camera_fov: int = 60,
+    registered_views: set = None,
 ) -> list[LED3D]:
+    """
+    Builds the 3D LEDs from the 2D detections. Give a set as registered_views to also learn which views
+    (scans) the reconstruction managed to place, the others add nothing to the map.
+    """
     # if no leds, don't bother
     if len(leds_2d) == 0:
         logger.debug("no leds :(")
@@ -97,5 +103,11 @@ def sfm(
             )
 
             leds_3d = new_map if len(new_map) > len(leds_3d) else leds_3d
+
+        if registered_views is not None and Path(temp_dir, "0", "images.bin").exists():
+            # binary_to_led_map_3d reads model 0, so the views are taken from there too.
+            # The images are named after their view in populate_database
+            images = read_images_binary(str(Path(temp_dir, "0", "images.bin")))
+            registered_views.update(int(image.name) for image in images.values())
 
         return leds_3d

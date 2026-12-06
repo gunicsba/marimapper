@@ -16,6 +16,8 @@ from marimapper.scripts.arg_tools import (
 )
 from marimapper.sfm import sfm
 from marimapper.database_populator import camera_models, camera_model_radial
+from marimapper.led_selection import load_3d_positions
+from marimapper.missing_report import format_report
 
 
 def reconstruct(
@@ -24,12 +26,18 @@ def reconstruct(
     interpolation_max_error: float = 0.2,
     camera_model_name: str = camera_model_radial.__name__,
     camera_fov: int = 60,
+    registered_views: set = None,
 ) -> list[LED3D]:
     """Builds the 3D map from 2D maps, the same way the scanner does while it captures"""
 
     camera_model = next(m for m in camera_models if m.__name__ == camera_model_name)
 
-    leds_3d = sfm(leds_2d, camera_model=camera_model, camera_fov=camera_fov)
+    leds_3d = sfm(
+        leds_2d,
+        camera_model=camera_model,
+        camera_fov=camera_fov,
+        registered_views=registered_views,
+    )
 
     if len(leds_3d) > 0:
         rescale(leds_3d)
@@ -68,6 +76,24 @@ def main():
         help="the folder with your 2D scans, the 3D map is written there too, defaults to the current working directory",
     )
     add_reconstruction_args(parser)
+    parser.add_argument(
+        "--report",
+        action="store_true",
+        help="Don't write the 3D map, say why LEDs are missing from the led_map_3d.csv in --dir instead: "
+        "never detected, detected in one view only, or detected in more views but still dropped",
+    )
+    parser.add_argument(
+        "--led_count",
+        type=int,
+        default=None,
+        help="How many LEDs there are, for --report. Defaults to one past the highest LED any scan detected",
+    )
+    parser.add_argument(
+        "--min_run",
+        type=int,
+        default=1,
+        help="For --report, only list runs of at least this many missing LEDs",
+    )
 
     args = parser.parse_args()
 
@@ -86,12 +112,18 @@ def main():
 
     print(f"Reconstructing from {len(views)} views, this can take a moment...")
 
+    registered_views = set()
     leds_3d = reconstruct(
         leds_2d,
         args.interpolation_max_fill if args.interpolation_max_fill != -1 else 10000,
         args.interpolation_max_error if args.interpolation_max_error != -1 else 10000,
         args.camera_model,
+        registered_views=registered_views,
     )
+
+    if args.report:
+        report(args, leds_2d, leds_3d, registered_views)
+        return
 
     if len(leds_3d) == 0:
         raise Exception(
@@ -102,6 +134,23 @@ def main():
     write_3d_leds_to_file(leds_3d, output_file)
 
     print(f"Reconstructed {len(leds_3d)} LEDs, saved to {output_file}")
+
+
+def report(args, leds_2d, leds_3d, registered_views):
+    led_count = args.led_count or max(led.led_id for led in leds_2d) + 1
+    map_path = Path(args.dir, "led_map_3d.csv")
+    fresh = {led.led_id for led in leds_3d}
+    if map_path.is_file():
+        mapped = set(load_3d_positions(map_path))
+        print(
+            f"Reporting on {map_path} ({len(mapped)} LEDs). Rebuilt from the scans just now it would have "
+            f"{len(fresh)}: {len(fresh - mapped)} more, {len(mapped - fresh)} fewer"
+        )
+    else:
+        mapped = fresh
+        print(f"There is no {map_path}, reporting on the map rebuilt just now ({len(mapped)} LEDs)")
+    print()
+    print(format_report(leds_2d, mapped, led_count, registered_views, args.min_run))
 
 
 if __name__ == "__main__":
