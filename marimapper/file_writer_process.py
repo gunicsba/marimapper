@@ -43,7 +43,14 @@ class FileWriterProcess(Process):
         views: dict[int, list[LED2D]] = {}
         view_id_to_filename: dict[int, Path] = {}
 
-        while not self._exit_event.is_set():
+        # after the stop, whatever is still queued is written before the process ends
+        while not self._exit_event.is_set() or not (
+            self._input_queue_3d.empty() and self._input_queue_2d.empty()
+        ):
+
+            if self._input_queue_3d.empty() and self._input_queue_2d.empty():
+                time.sleep(0.01)  # without this the loop keeps a whole CPU core busy all session
+                continue
 
             if not self._input_queue_3d.empty():
                 leds = self._input_queue_3d.get()
