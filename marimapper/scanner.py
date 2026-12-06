@@ -32,6 +32,16 @@ logger = get_logger()
 NO_DETECTION_WARNING_AFTER = 20
 
 
+def join_or_terminate(process_to_join, timeout):
+    """Waits for the process to end, ends it when it doesn't in time. True when it ended by itself"""
+    process_to_join.join(timeout=timeout)
+    if process_to_join.exitcode is not None:
+        return True
+    process_to_join.terminate()
+    process_to_join.join(timeout=2)
+    return False
+
+
 def join_with_warning(process_to_join, process_name, timeout=10):
     logger.debug(f"{process_name} stopping...")
     process_to_join.join(
@@ -173,12 +183,21 @@ class Scanner:
             self.sfm.stop()
             self.renderer3d.stop()
 
-        join_with_warning(self.detector, "detector")
-        if self.sfm is not None:
-            join_with_warning(self.sfm, "SFM")
+        # the 2D scans are on disk already (each is written when its scan ends), the file writer only has to finish
+        # a 3D map it may be writing
         join_with_warning(self.file_writer, "File Writer")
+        join_with_warning(self.detector, "detector")
+
         if self.renderer3d is not None:
-            join_with_warning(self.renderer3d, "Visualiser")
+            join_or_terminate(self.renderer3d, timeout=2)
+
+        # a reconstruction can't be interrupted and can take minutes on a big map, there's no point in waiting:
+        # it can be redone from the scans on disk at any time
+        if self.sfm is not None and not join_or_terminate(self.sfm, timeout=2):
+            print(
+                "The 3D map was still being rebuilt, so led_map_3d.csv may not include the last scans yet. "
+                f"All scans are saved: marimapper_reconstruct --dir {self.output_dir} builds it from them"
+            )
 
         logger.debug("scanner closed")
 

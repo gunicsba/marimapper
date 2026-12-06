@@ -20,6 +20,10 @@ class BaseQueue:
     def empty(self) -> bool:
         return self._queue.empty()
 
+    def cancel_join_thread(self) -> None:
+        """Lets the process that put things in this queue end even if nobody reads them any more"""
+        self._queue.cancel_join_thread()
+
 
 class RequestDetectionsQueue(BaseQueue):
 

@@ -209,3 +209,8 @@ class SFM(Process):
                     )
 
             time.sleep(1)
+
+        # the viewer and the detector may have stopped reading already, a 3D map still in the pipe to them must not
+        # keep this process from ending
+        for queue in self._output_queues + self._output_info_queues:
+            queue.cancel_join_thread()

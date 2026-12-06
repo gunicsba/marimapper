@@ -334,7 +334,14 @@ class DetectorProcess(Process):
                         )
 
         logger.info("detector closing, resetting camera and backend")
+        # only put the camera settings back: reading frames to let them settle (set_cam_default) takes seconds per
+        # camera at auto exposure in a dark room, and nobody looks at the picture any more
         for cam in cams:
-            set_cam_default(cam)
+            cam.reset()
+            cam.release()
         backend_black(led_backend)
-        time.sleep(1)  # wait a moment for the backend to update before closing
+        time.sleep(0.3)  # wait a moment for the backend to update before closing
+
+        # everything this process sent was read long ago; don't let a reader that has stopped keep it waiting
+        for queue in self._output_queues:
+            queue.cancel_join_thread()
